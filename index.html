@@ -2,47 +2,41 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Location Radius Checker</title>
-
+    <title>Live Location Radius Checker</title>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <link rel="stylesheet"
-          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
     <style>
-        body
-        {
+        body {
             margin: 0;
             font-family: Arial, sans-serif;
         }
 
-        #controls
-        {
+        #controls {
             padding: 15px;
         }
 
-        input
-        {
+        input {
             width: 140px;
             padding: 8px;
             margin: 5px;
         }
 
-        button
-        {
-            padding: 9px 15px;
+        button {
+            padding: 10px 15px;
+            margin: 5px;
             cursor: pointer;
         }
 
-        #map
-        {
+        #map {
             height: 65vh;
             width: 100%;
         }
 
-        #result
-        {
+        #result {
             padding: 10px;
             font-weight: bold;
         }
@@ -53,30 +47,32 @@
 
     <div id="controls">
 
-        <h3>Location Radius Checker</h3>
+        <h3>Live Location Radius Checker</h3>
 
-        <p id="status">Detecting your location...</p>
+        <p id="status">Waiting for location permission...</p>
 
         <label>Radius (metres):</label>
-        <input type="number" id="radius" value="5">
+        <input type="number" id="radius" value="5" min="0.1" step="any">
 
         <br>
 
         <label>Other Latitude:</label>
-        <input type="number" id="latitude" step="any"
-               placeholder="Enter latitude">
+        <input type="number" id="latitude"
+        step="any" placeholder="Enter latitude">
 
         <br>
 
         <label>Other Longitude:</label>
-        <input type="number" id="longitude" step="any"
-               placeholder="Enter longitude">
+        <input type="number" id="longitude"
+        step="any" placeholder="Enter longitude">
 
         <br>
 
-        <button onclick="checkLocation()">
-            Check Location
-        </button>
+        <button onclick="startTracking()">Start Live Tracking</button>
+
+        <button onclick="stopTracking()">Stop Tracking</button>
+
+        <button onclick="checkLocation()">Check Location</button>
 
         <div id="result"></div>
 
@@ -88,10 +84,8 @@
 
     <script>
 
-        // 1. Create Map
         const map = L.map('map');
 
-        // 2. Add OpenStreetMap Tiles
         L.tileLayer(
             'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
             {
@@ -99,86 +93,128 @@
             }
         ).addTo(map);
 
+        let currentLocation = null;
 
-        // 3. Create Variables
         let currentMarker = null;
         let otherMarker = null;
         let radiusCircle = null;
 
-        let currentLocation = null;
+        let watchId = null;
 
-
-        // 4. Get Current Location
-        navigator.geolocation.getCurrentPosition(
-
-            function(position)
-            {
-                const latitude = position.coords.latitude;
-                const longitude = position.coords.longitude;
-
-                currentLocation = L.latLng(latitude, longitude);
-
-                document.getElementById("status").innerHTML =
-                    "Current location detected successfully.";
-
-                // 5. Add Current Location Marker
-                currentMarker = L.marker(currentLocation)
-                    .addTo(map)
-                    .bindPopup("Your Current Location")
-                    .openPopup();
-
-                // 6. Set Map View
-                map.setView(currentLocation, 17);
-
-                // 7. Draw Radius
-                drawRadius();
-
-            },
-
-            function(error)
+        // Start live location tracking
+        function startTracking()
+        {
+            if (!navigator.geolocation)
             {
                 document.getElementById("status").innerHTML =
-                    "Location Error: " + error.message;
-            },
-
-            {
-                enableHighAccuracy: true,
-                maximumAge: 0,
-                timeout: 15000
+                    "Geolocation is not supported by this browser.";
+                return;
             }
 
-        );
+            if (watchId !== null)
+            {
+                return;
+            }
 
+            document.getElementById("status").innerHTML =
+                "Starting live tracking...";
 
-        // 8. Draw Radius Around Current Location
+            watchId = navigator.geolocation.watchPosition(
+
+                function(position)
+                {
+                    const latitude = position.coords.latitude;
+                    const longitude = position.coords.longitude;
+
+                    currentLocation = L.latLng(latitude, longitude);
+
+                    if (currentMarker === null)
+                    {
+                        currentMarker = L.marker(currentLocation)
+                            .addTo(map)
+                            .bindPopup("Your Current Location");
+                    }
+                    else
+                    {
+                        currentMarker.setLatLng(currentLocation);
+                    }
+
+                    const radius = Number(
+                        document.getElementById("radius").value
+                    );
+
+                    if (Number.isFinite(radius) && radius > 0)
+                    {
+                        drawRadius();
+                    }
+
+                    document.getElementById("status").innerHTML =
+                        "Live location updated. Accuracy: " +
+                        position.coords.accuracy.toFixed(1) + " metres";
+
+                    if (position.coords.accuracy > 5)
+                    {
+                        document.getElementById("status").innerHTML +=
+                            "<br>GPS accuracy is lower than your 5-metre radius.";
+                    }
+
+                    if (otherMarker !== null)
+                    {
+                        checkLocation();
+                    }
+                    else
+                    {
+                        map.setView(currentLocation, 20);
+                    }
+                },
+
+                function(error)
+                {
+                    document.getElementById("status").innerHTML =
+                        "Location Error: " + error.message;
+                },
+
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0,
+                    timeout: 15000
+                }
+            );
+        }
+
+        // Draw radius circle
         function drawRadius()
         {
             const radius = Number(
                 document.getElementById("radius").value
             );
 
-            if (!Number.isFinite(radius) || radius <= 0)
+            if (currentLocation === null ||
+                !Number.isFinite(radius) ||
+                radius <= 0)
             {
-                alert("Enter a valid radius.");
                 return;
             }
 
             if (radiusCircle !== null)
             {
-                map.removeLayer(radiusCircle);
+                radiusCircle.setLatLng(currentLocation);
+                radiusCircle.setRadius(radius);
             }
-
-            radiusCircle = L.circle(currentLocation,
+            else
             {
-                radius: radius,
-                color: 'blue',
-                fillColor: 'lightblue',
-                fillOpacity: 0.2
-            }).addTo(map);
+                radiusCircle = L.circle(currentLocation,
+                {
+                    radius: radius,
+                    color: 'blue',
+                    weight: 4,
+                    fillColor: 'lightblue',
+                    fillOpacity: 0.3
+                }).addTo(map);
+            }
         }
 
-
-        // 9. Check Another Location
+        // Check other location
         function checkLocation()
         {
             if (currentLocation === null)
@@ -213,29 +249,23 @@
                 return;
             }
 
-            // Update Radius
             drawRadius();
 
-            // Create Other Location
             const otherLocation = L.latLng(latitude, longitude);
 
-            // Calculate Distance in Metres
             const distance = currentLocation.distanceTo(otherLocation);
 
-            // Add or Move Other Marker
             if (otherMarker === null)
             {
                 otherMarker = L.marker(otherLocation)
-                    .addTo(map);
+                    .addTo(map)
+                    .bindPopup("Other Location");
             }
             else
             {
                 otherMarker.setLatLng(otherLocation);
             }
 
-            otherMarker.bindPopup("Other Location").openPopup();
-
-            // Check Whether Inside Radius
             if (distance <= radius)
             {
                 document.getElementById("result").innerHTML =
@@ -253,7 +283,6 @@
                 document.getElementById("result").style.color = "red";
             }
 
-            // Display Both Locations
             map.fitBounds(
                 L.featureGroup([
                     currentMarker,
@@ -262,8 +291,37 @@
                 ]).getBounds(),
                 { padding: [30, 30] }
             );
-
         }
+
+        // Stop live tracking
+        function stopTracking()
+        {
+            if (watchId !== null)
+            {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+
+                document.getElementById("status").innerHTML =
+                    "Live tracking stopped.";
+            }
+        }
+
+        // Update circle when radius is changed
+        document.getElementById("radius").addEventListener(
+            "input",
+            function()
+            {
+                drawRadius();
+
+                if (otherMarker !== null)
+                {
+                    checkLocation();
+                }
+            }
+        );
+
+        // Start tracking automatically
+        startTracking();
 
     </script>
 
